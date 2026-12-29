@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Text Shorts</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui;max-width:560px;margin:auto;padding:16px}
+textarea,select,input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:6px 0;border-radius:12px;border:1px solid #8886}
+button{background:#0A84FF;color:#fff;border:0;font-weight:600}
+</style>
+<h1>Text Shorts</h1>
+<input id="token" type="password" placeholder="GitHub token (paste once)">
+<textarea id="script" rows="12" placeholder="Maya: you up?&#10;Me: who is this?&#10;Theo: don't answer her"></textarea>
+<div id="voices"></div>
+<button id="go">Make video</button>
+<p id="status"></p>
+<script>
+const REPO = "thetextfiles67-wq/text-shorts";
+const V = {af_heart:"Heart (US woman)",af_bella:"Bella (US woman)",af_nicole:"Nicole (soft US woman)",
+  am_michael:"Michael (US man)",am_puck:"Puck (US man)",bf_emma:"Emma (UK woman)",bm_george:"George (UK man)"};
+const $ = id => document.getElementById(id), picks = {};
+const load = k => { try { return localStorage.getItem(k) || "" } catch { return "" } };
+const save = (k, v) => { try { localStorage.setItem(k, v) } catch {} };
+$("token").value = load("token"); $("script").value = load("script");
+
+const lines = () => $("script").value.split("\n").map(l => l.match(/^\s*([^:]+):\s*\S/)).filter(Boolean);
+function names() {
+  const found = lines().map(m => m[1].trim()).map(n => n.toLowerCase() === "me" ? "Me" : n);
+  return [...new Set(found)];
+}
+function refresh() {
+  save("script", $("script").value);
+  $("voices").replaceChildren(...names().map((n, i) => {
+    const label = document.createElement("label"), s = document.createElement("select");
+    label.textContent = n + "’s voice";
+    for (const [id, text] of Object.entries(V)) s.add(new Option(text, id));
+    s.value = picks[n] ||= Object.keys(V)[i % 7];
+    s.onchange = () => picks[n] = s.value;
+    label.append(s); return label;
+  }));
+}
+$("script").oninput = refresh; refresh();
+
+$("go").onclick = async () => {
+  const say = t => $("status").textContent = t;
+  const token = $("token").value.trim(), who = names(), others = who.filter(n => n !== "Me");
+  if (!token) return say("Paste your GitHub token first.");
+  if (!others.length) return say("Write lines like Name: message, with at least one person besides Me.");
+  if (others.length > 6) return say("Use 6 people or fewer, besides Me.");
+  if (lines().length > 45) return say("Keep it to 45 messages so it fits in a Short.");
+  save("token", token); $("go").disabled = true; say("Sending…");
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/make-video.yml/dispatches`, {
+      method: "POST",
+      headers: {Authorization: "Bearer " + token, Accept: "application/vnd.github+json"},
+      body: JSON.stringify({ref: "main", inputs: {script: $("script").value,
+        voices: JSON.stringify(Object.fromEntries(who.map(n => [n, picks[n]])))}})
+    });
+    if (!r.ok) throw new Error(r.status);
+    say("Started! It takes a few minutes. ");
+    const a = document.createElement("a");
+    a.href = `https://github.com/${REPO}/actions`; a.textContent = "Get your video";
+    $("status").append(a);
+  } catch (e) { say("Didn't work (" + e.message + "). Check your token and workflow file."); }
+  $("go").disabled = false;
+};
+</script>
